@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Casse-brique Cyberpunk</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: radial-gradient(circle at top, #ff00ff 0, #050010 40%, #000000 100%);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #f5f5f5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    h1 {
+      margin-top: 16px;
+      font-size: 28px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: #00f0ff;
+      text-shadow: 0 0 8px #00f0ff, 0 0 16px #ff00ff;
+    }
+
+    .subtitle {
+      margin-top: 4px;
+      margin-bottom: 12px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+      color: #ff9cff;
+      opacity: 0.8;
+    }
+
+    #hud {
+      display: flex;
+      gap: 24px;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+
+    #hud span {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 240, 255, 0.4);
+      background: linear-gradient(90deg, rgba(0, 240, 255, 0.1), rgba(255, 0, 255, 0.1));
+      box-shadow: 0 0 8px rgba(0, 240, 255, 0.4);
+    }
+
+    #gameContainer {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow:
+        0 0 20px rgba(0, 240, 255, 0.5),
+        0 0 40px rgba(255, 0, 255, 0.4);
+    }
+
+    canvas {
+      background: radial-gradient(circle at top, #1a0030 0, #050010 40%, #000000 100%);
+      display: block;
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.95));
+      color: #f5f5f5;
+      flex-direction: column;
+      text-align: center;
+      padding: 16px;
+      z-index: 2;
+    }
+
+    #overlay h2 {
+      font-size: 24px;
+      margin-bottom: 8px;
+      color: #00f0ff;
+      text-shadow: 0 0 8px #00f0ff;
+    }
+
+    #overlay p {
+      font-size: 14px;
+      margin-bottom: 12px;
+      opacity: 0.9;
+    }
+
+    #overlay button {
+      margin-top: 8px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      border: 1px solid #00f0ff;
+      background: linear-gradient(90deg, #00f0ff, #ff00ff);
+      color: #050010;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(0, 240, 255, 0.8);
+    }
+
+    #overlay button:hover {
+      filter: brightness(1.1);
+    }
+
+    #controls {
+      margin-top: 8px;
+      font-size: 12px;
+      opacity: 0.8;
+      text-align: center;
+    }
+
+    #controls span {
+      color: #00f0ff;
+    }
+  </style>
+</head>
+<body>
+  <h1>NEON BREAKER</h1>
+  <div class="subtitle">Casse-brique cyberpunk – flèches gauche/droite pour jouer</div>
+
+  <div id="hud">
+    <span>Score : <strong id="score">0</strong></span>
+    <span>Vies : <strong id="lives">3</strong></span>
+    <span>Niveau : <strong id="level">1</strong></span>
+  </div>
+
+  <div id="gameContainer">
+    <canvas id="gameCanvas" width="640" height="480"></canvas>
+    <div id="overlay">
+      <h2>Connexion au réseau Neon</h2>
+      <p>Utilise les flèches <span>←</span> et <span>→</span> pour déplacer la raquette.</p>
+      <p>Détruis tous les blocs pour passer au niveau suivant.</p>
+      <button id="startBtn">Lancer la partie</button>
+    </div>
+  </div>
+
+  <div id="controls">
+    <p><span>Astuce :</span> plus le niveau monte, plus la balle devient rapide.</p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const scoreEl = document.getElementById("score");
+    const livesEl = document.getElementById("lives");
+    const levelEl = document.getElementById("level");
+    const overlay = document.getElementById("overlay");
+    const startBtn = document.getElementById("startBtn");
+
+    const W = canvas.width;
+    const H = canvas.height;
+
+    // Paramètres de jeu
+    let paddleWidth = 110;
+    const paddleHeight = 14;
+    let paddleX = (W - paddleWidth) / 2;
+
+    let rightPressed = false;
+    let leftPressed = false;
+
+    let ballRadius = 7;
+    let x = W / 2;
+    let y = H - 40;
+    let dx = 3;
+    let dy = -3;
+
+    const brickRowCountBase = 4;
+    const brickColumnCount = 9;
+    const brickWidth = 60;
+    const brickHeight = 18;
+    const brickPadding = 10;
+    const brickOffsetTop = 60;
+    const brickOffsetLeft = 30;
+
+    let bricks = [];
+    let score = 0;
+    let lives = 3;
+    let level = 1;
+    let running = false;
+
+    function initBricks() {
+      bricks = [];
+      const rows = brickRowCountBase + (level - 1);
+      for (let c = 0; c < brickColumnCount; c++) {
+        bricks[c] = [];
+        for (let r = 0; r < rows; r++) {
+          const strength = 1 + Math.floor(Math.random() * Math.min(3, level + 1));
+          bricks[c][r] = { x: 0, y: 0, status: strength };
+        }
+      }
+    }
+
+    function resetBallAndPaddle() {
+      paddleWidth = 110;
+      paddleX = (W - paddleWidth) / 2;
+      x = W / 2;
+      y = H - 40;
+      const speed = 3 + level * 0.6;
+      const angle = (Math.random() * 0.6 + 0.2) * Math.PI; // entre ~36° et ~144°
+      dx = speed * Math.cos(angle);
+      dy = -Math.abs(speed * Math.sin(angle));
+    }
+
+    function drawPaddle() {
+      const gradient = ctx.createLinearGradient(paddleX, H - paddleHeight - 10, paddleX + paddleWidth, H);
+      gradient.addColorStop(0, "#00f0ff");
+      gradient.addColorStop(0.5, "#ff00ff");
+      gradient.addColorStop(1, "#00ff88");
+
+      ctx.beginPath();
+      ctx.roundRect(paddleX, H - paddleHeight - 10, paddleWidth, paddleHeight, 8);
+      ctx.fillStyle = gradient;
+      ctx.shadowColor = "#00f0ff";
+      ctx.shadowBlur = 18;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.closePath();
+    }
+
+    function drawBall() {
+      const gradient = ctx.createRadialGradient(x, y, 2, x, y, ballRadius);
+      gradient.addColorStop(0, "#ffffff");
+      gradient.addColorStop(0.4, "#00f0ff");
+      gradient.addColorStop(1, "#ff00ff");
+
+      ctx.beginPath();
+      ctx.arc(x, y, ballRadius, 0, Math.PI * 2);
+      ctx.fillStyle = gradient;
+      ctx.shadowColor = "#ff00ff";
+      ctx.shadowBlur = 20;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.closePath();
+    }
+
+    function brickColor(strength) {
+      switch (strength) {
+        case 3:
+          return "#ff0077";
+        case 2:
+          return "#00f0ff";
+        default:
+          return "#a0ff00";
+      }
+    }
+
+    function drawBricks() {
+      for (let c = 0; c < bricks.length; c++) {
+        for (let r = 0; r < bricks[c].length; r++) {
+          const b = bricks[c][r];
+          if (b.status > 0) {
+            const brickX = c * (brickWidth + brickPadding) + brickOffsetLeft;
+            const brickY = r * (brickHeight + brickPadding) + brickOffsetTop;
+            b.x = brickX;
+            b.y = brickY;
+
+            const gradient = ctx.createLinearGradient(brickX, brickY, brickX + brickWidth, brickY + brickHeight);
+            gradient.addColorStop(0, brickColor(b.status));
+            gradient.addColorStop(1, "#050010");
+
+            ctx.beginPath();
+            ctx.roundRect(brickX, brickY, brickWidth, brickHeight, 6);
+            ctx.fillStyle = gradient;
+            ctx.shadowColor = brickColor(b.status);
+            ctx.shadowBlur = 12;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.closePath();
+
+            // Petit contour "scanline"
+            ctx.beginPath();
+            ctx.moveTo(brickX, brickY + brickHeight / 2);
+            ctx.lineTo(brickX + brickWidth, brickY + brickHeight / 2);
+            ctx.strokeStyle = "rgba(255,255,255,0.15)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.closePath();
+          }
+        }
+      }
+    }
+
+    function collisionDetection() {
+      let bricksRemaining = 0;
+      for (let c = 0; c < bricks.length; c++) {
+        for (let r = 0; r < bricks[c].length; r++) {
+          const b = bricks[c][r];
+          if (b.status > 0) {
+            bricksRemaining++;
+            if (
+              x > b.x &&
+              x < b.x + brickWidth &&
+              y > b.y &&
+              y < b.y + brickHeight
+            ) {
+              dy = -dy;
+              b.status--;
+              score += 10;
+              scoreEl.textContent = score;
+
+              // Effet "recoil" sur la raquette
+              paddleWidth = Math.max(70, paddleWidth - 2);
+
+              // Petit flash
+              ctx.fillStyle = "rgba(255,255,255,0.25)";
+              ctx.fillRect(b.x, b.y, brickWidth, brickHeight);
+            }
+          }
+        }
+      }
+
+      if (bricksRemaining === 0) {
+        level++;
+        levelEl.textContent = level;
+        initBricks();
+        resetBallAndPaddle();
+      }
+    }
+
+    function drawScanlines() {
+      ctx.save();
+      ctx.globalAlpha = 0.08;
+      ctx.fillStyle = "#00f0ff";
+      for (let i = 0; i < H; i += 6) {
+        ctx.fillRect(0, i, W, 1);
+      }
+      ctx.restore();
+    }
+
+    function drawGlowGrid() {
+      ctx.save();
+      ctx.globalAlpha = 0.08;
+      ctx.strokeStyle = "#ff00ff";
+      ctx.lineWidth = 1;
+
+      for (let x = 0; x < W; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      for (let y = 0; y < H; y += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      // Fond "HUD"
+      drawGlowGrid();
+      drawScanlines();
+
+      drawBricks();
+      drawPaddle();
+      drawBall();
+      collisionDetection();
+
+      // Bords
+      if (x + dx > W - ballRadius || x + dx < ballRadius) {
+        dx = -dx;
+      }
+      if (y + dy < ballRadius) {
+        dy = -dy;
+      } else if (y + dy > H - ballRadius - 10) {
+        if (x > paddleX && x < paddleX + paddleWidth) {
+          // Calcul de l'angle selon l'endroit où la balle touche la raquette
+          const hitPos = (x - (paddleX + paddleWidth / 2)) / (paddleWidth / 2);
+          const maxBounceAngle = (75 * Math.PI) / 180;
+          const bounceAngle = hitPos * maxBounceAngle;
+          const speed = Math.sqrt(dx * dx + dy * dy) * 1.03; // légère accélération
+
+          dx = speed * Math.sin(bounceAngle);
+          dy = -Math.abs(speed * Math.cos(bounceAngle));
+        } else {
+          lives--;
+          livesEl.textContent = lives;
+          if (!lives) {
+            showOverlay("Déconnexion", "Tu as perdu toutes tes vies. Clique pour relancer la session.");
+            running = false;
+            level = 1;
+            score = 0;
+            lives = 3;
+            scoreEl.textContent = score;
+            livesEl.textContent = lives;
+            levelEl.textContent = level;
+          } else {
+            resetBallAndPaddle();
+          }
+        }
+      }
+
+      // Mouvement raquette
+      const paddleSpeed = 6 + level * 0.4;
+      if (rightPressed && paddleX < W - paddleWidth) {
+        paddleX += paddleSpeed;
+      } else if (leftPressed && paddleX > 0) {
+        paddleX -= paddleSpeed;
+      }
+
+      x += dx;
+      y += dy;
+
+      if (running) {
+        requestAnimationFrame(draw);
+      }
+    }
+
+    function showOverlay(title, message) {
+      overlay.style.display = "flex";
+      overlay.querySelector("h2").textContent = title;
+      overlay.querySelector("p").textContent = message;
+      startBtn.textContent = "Rejouer";
+    }
+
+    function startGame() {
+      overlay.style.display = "none";
+      initBricks();
+      resetBallAndPaddle();
+      running = true;
+      requestAnimationFrame(draw);
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Right" || e.key === "ArrowRight") {
+        rightPressed = true;
+      } else if (e.key === "Left" || e.key === "ArrowLeft") {
+        leftPressed = true;
+      } else if (e.key === " " && !running) {
+        startGame();
+      }
+    });
+
+    document.addEventListener("keyup", (e) => {
+      if (e.key === "Right" || e.key === "ArrowRight") {
+        rightPressed = false;
+      } else if (e.key === "Left" || e.key === "ArrowLeft") {
+        leftPressed = false;
+      }
+    });
+
+    startBtn.addEventListener("click", () => {
+      if (!running) {
+        startGame();
+      }
+    });
+  </script>
+</body>
